@@ -1,0 +1,1407 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GeoAI Dashboard</title>
+
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <link href="https://unpkg.com/maplibre-gl/dist/maplibre-gl.css" rel="stylesheet" />
+    <script src="https://unpkg.com/maplibre-gl/dist/maplibre-gl.js"></script>
+
+    <!-- Turf.js para operaciones geoespaciales -->
+    <script src="https://unpkg.com/@turf/turf@6/turf.min.js"></script>
+
+    <!-- JSZip + shp-write para exportar Shapefile -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/shp-write@0.3.2/shpwrite.js"></script>
+
+    <!-- Chart.js para gráficos -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+
+    <style>
+        #filter-rows::-webkit-scrollbar { width: 3px; }
+        #filter-rows::-webkit-scrollbar-track { background: transparent; }
+        #filter-rows::-webkit-scrollbar-thumb { background: rgba(100,116,139,0.3); border-radius: 2px; }
+
+        /* Hover tooltip glassmorphism */
+        .hover-tooltip {
+            position: absolute;
+            pointer-events: none;
+            z-index: 999;
+            font-family: ui-monospace, monospace;
+            font-size: 11px;
+            line-height: 1.5;
+            color: #e2e8f0;
+            background: rgba(11, 17, 32, 0.75);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255,255,255,0.08);
+            border-radius: 10px;
+            padding: 10px 12px;
+            min-width: 180px;
+            max-width: 280px;
+            box-shadow: 0 8px 32px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.06);
+            opacity: 0;
+            transition: opacity 0.15s ease;
+            text-shadow: 0 0 6px rgba(6,182,212,0.08);
+        }
+        .hover-tooltip.visible {
+            opacity: 1;
+        }
+        .hover-tooltip .tt-label {
+            color: #64748b;
+            font-size: 9px;
+            letter-spacing: 0.1em;
+            text-transform: uppercase;
+        }
+        .hover-tooltip .tt-value {
+            color: #e2e8f0;
+            font-weight: 500;
+        }
+        .hover-tooltip .tt-value.neon-cyan {
+            color: #06b6d4;
+            text-shadow: 0 0 8px rgba(6,182,212,0.3);
+        }
+        .hover-tooltip .tt-value.neon-amber {
+            color: #f59e0b;
+            text-shadow: 0 0 8px rgba(245,158,11,0.3);
+        }
+        .hover-tooltip .tt-value.neon-pink {
+            color: #ff2d95;
+            text-shadow: 0 0 8px rgba(255,45,149,0.3);
+        }
+        .hover-tooltip .tt-divider {
+            border: none;
+            border-top: 1px solid rgba(255,255,255,0.06);
+            margin: 4px 0;
+        }
+        .hover-tooltip .tt-row {
+            display: flex;
+            justify-content: space-between;
+            gap: 8px;
+        }
+
+        /* Charts toggle button */
+        #charts-toggle-btn {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            z-index: 10;
+            width: 34px; height: 34px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: rgba(11,17,32,0.7);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            border: 1px solid rgba(100,116,139,0.25);
+            border-radius: 10px;
+            color: #34d399;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            box-shadow: 0 4px 16px rgba(0,0,0,0.4);
+        }
+        #charts-toggle-btn:hover {
+            background: rgba(11,17,32,0.9);
+            border-color: rgba(52,211,153,0.4);
+            box-shadow: 0 4px 20px rgba(52,211,153,0.15);
+            transform: scale(1.05);
+        }
+        #charts-toggle-btn.active {
+            border-color: rgba(52,211,153,0.5);
+            box-shadow: 0 0 12px rgba(52,211,153,0.2);
+        }
+
+        /* Charts drawer */
+        #charts-drawer {
+            position: absolute;
+            bottom: 0; left: 0; right: 0;
+            z-index: 9;
+            transform: translateY(100%);
+            transition: transform 0.35s cubic-bezier(0.16,1,0.3,1);
+            pointer-events: none;
+        }
+        #charts-drawer.open {
+            transform: translateY(0);
+        }
+
+        .charts-drawer-body {
+            pointer-events: auto;
+            background: rgba(11,17,32,0.88);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border-top: 1px solid rgba(100,116,139,0.2);
+            box-shadow: 0 -8px 40px rgba(0,0,0,0.5);
+            padding: 10px 16px 12px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            height: 265px;
+            overflow: hidden;
+        }
+
+        .charts-scroll {
+            display: flex;
+            overflow-x: auto;
+            overflow-y: hidden;
+            gap: 10px;
+            padding-bottom: 6px;
+            flex: 1;
+            min-height: 0;
+        }
+        .charts-scroll::-webkit-scrollbar { height: 3px; }
+        .charts-scroll::-webkit-scrollbar-track { background: transparent; }
+        .charts-scroll::-webkit-scrollbar-thumb { background: rgba(100,116,139,0.3); border-radius: 2px; }
+
+        .tab-content { display: flex; min-width: 0; gap: 12px; }
+        .tab-content.hidden { display: none; }
+
+        .tab-btn {
+            font-size: 10px;
+            font-family: ui-monospace, monospace;
+            transition: all 0.2s ease;
+            cursor: pointer;
+            background: none;
+            outline: none;
+            padding: 4px 12px;
+            border-radius: 4px 4px 0 0;
+            border-bottom: 2px solid transparent;
+            color: #64748b;
+            letter-spacing: 0.05em;
+            text-transform: uppercase;
+        }
+        .tab-btn:hover {
+            color: #94a3b8;
+        }
+        .tab-btn.active {
+            color: #06b6d4;
+            border-bottom-color: #06b6d4;
+            text-shadow: 0 0 8px rgba(6,182,212,0.2);
+        }
+
+        .chart-wrap {
+            position: relative;
+            min-width: 200px;
+            background: rgba(15,23,42,0.4);
+            border-radius: 8px;
+            border: 1px solid rgba(100,116,139,0.12);
+            padding: 4px;
+        }
+        .chart-wrap canvas {
+            width: 100% !important;
+            height: 100% !important;
+        }
+
+
+        @keyframes filter-slide-in {
+            from { opacity: 0; transform: translateY(-6px); }
+            to   { opacity: 1; transform: translateY(0); }
+        }
+        .filter-row { animation: filter-slide-in 0.15s ease-out; }
+
+        @keyframes badge-glow {
+            0%, 100% { box-shadow: 0 0 4px rgba(251,191,36,0.2); }
+            50%      { box-shadow: 0 0 10px rgba(251,191,36,0.5); }
+        }
+        .badge-active { animation: badge-glow 2s ease-in-out infinite; }
+
+        /* Transición para leyenda desplegable */
+        #legend-body {
+            max-height: 0;
+            opacity: 0;
+            overflow: hidden;
+            transition: max-height 0.35s ease, opacity 0.25s ease, margin 0.25s ease;
+        }
+        #legend-body.open {
+            max-height: 500px;
+            opacity: 1;
+        }
+        #legend-chevron { transition: transform 0.3s ease; }
+        #legend-chevron.open { transform: rotate(90deg); }
+
+        /* Toggle switch personalizado */
+        .toggle-track {
+            width: 28px; height: 16px;
+            background: rgba(100,116,139,0.4);
+            border-radius: 999px;
+            position: relative;
+            transition: background 0.2s;
+            cursor: pointer;
+        }
+        .toggle-track.active { background: rgba(52,211,153,0.5); }
+        .toggle-thumb {
+            width: 12px; height: 12px;
+            background: #94a3b8;
+            border-radius: 50%;
+            position: absolute;
+            top: 2px; left: 2px;
+            transition: all 0.2s;
+        }
+        .toggle-track.active .toggle-thumb {
+            background: #34d399;
+            left: 14px;
+        }
+    </style>
+</head>
+
+<body class="bg-[#080c14] text-slate-300 h-screen w-full flex overflow-hidden font-sans">
+
+    <!-- Panel Lateral -->
+    <div class="w-[400px] shrink-0 h-full z-10 flex flex-col gap-3 p-4 overflow-y-auto bg-[#0b1120]">
+
+        <!-- TILE: Encabezado -->
+        <div class="rounded-2xl bg-slate-900/60 border border-slate-700/60 p-5 backdrop-blur-sm shrink-0">
+            <div class="flex items-center gap-2 mb-1">
+                <span class="w-2 h-2 rounded-full bg-cyan-400 shadow-[0_0_6px_#06b6d4] animate-pulse"></span>
+                <span class="text-[10px] font-mono text-slate-500 tracking-widest uppercase">Sistema activo</span>
+            </div>
+            <h1 class="font-mono text-cyan-400 text-lg font-bold tracking-wider leading-snug">
+                MONITOREO<br>TERRITORIAL
+            </h1>
+            <p class="text-[11px] text-slate-500 mt-1 font-sans">Humedales Urbanos · Chile</p>
+        </div>
+
+        <!-- TILE: Filtros Acumulativos -->
+        <div class="rounded-2xl bg-slate-900/60 border border-slate-700/60 p-4 backdrop-blur-sm flex flex-col gap-3">
+            <div class="flex items-center justify-between">
+                <div class="flex items-center gap-2">
+                    <span class="w-1.5 h-1.5 rounded-full bg-fuchsia-400"></span>
+                    <h2 class="text-[11px] font-mono text-fuchsia-400 tracking-widest uppercase">Filtros</h2>
+                </div>
+                <span id="filter-count"
+                    class="hidden text-[10px] font-mono bg-amber-500/20 text-amber-400 px-2 py-0.5 rounded-full badge-active"></span>
+            </div>
+            <div id="filter-rows" class="flex flex-col gap-2 overflow-y-auto max-h-[32vh] pr-1"></div>
+            <div id="result-info" class="hidden text-[10px] font-mono text-slate-500 tracking-wider text-center py-1">
+                <span id="result-count" class="text-amber-400 font-bold"></span> humedales encontrados
+            </div>
+            <button id="add-filter-btn"
+                class="w-full py-2.5 border border-dashed border-slate-600 hover:border-fuchsia-500/50 text-slate-400 hover:text-fuchsia-400 font-mono text-[11px] tracking-wider uppercase rounded-xl transition-all duration-200 active:scale-[0.98]">
+                + Agregar filtro
+            </button>
+            <button id="clear-filters-btn"
+                class="hidden w-full py-2 text-slate-500 hover:text-red-400 font-mono text-[10px] tracking-wider uppercase transition-colors">
+                ✕ Limpiar filtros
+            </button>
+        </div>
+
+        <!-- TILE: SINADER - Generadores de Residuos -->
+        <div class="rounded-2xl bg-slate-900/60 border border-slate-700/60 p-4 backdrop-blur-sm flex flex-col gap-2.5">
+            <div class="flex items-center justify-between">
+                <div class="flex items-center gap-2">
+                    <span class="w-1.5 h-1.5 rounded-full bg-[#ff2d95] shadow-[0_0_8px_#ff2d95]" id="sinader-dot"></span>
+                    <h2 class="text-[11px] font-mono text-[#ff2d95] tracking-widest uppercase drop-shadow-[0_0_4px_rgba(255,45,149,0.3)]">SINADER · Residuos</h2>
+                </div>
+                <label class="relative inline-flex items-center cursor-pointer">
+                    <input type="checkbox" id="sinader-toggle" class="sr-only peer" checked>
+                    <div class="w-9 h-5 bg-slate-600/60 rounded-full peer peer-checked:bg-[#ff2d95]/40 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-slate-400 after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:after:translate-x-full peer-checked:after:bg-[#ff2d95]"></div>
+                </label>
+            </div>
+
+            <div class="flex flex-col">
+                <div id="legend-header" class="flex items-center justify-between cursor-pointer select-none py-1 group">
+                    <span class="text-[10px] font-mono text-slate-500 tracking-wider group-hover:text-slate-300 transition-colors">
+                        <span id="legend-chevron" class="inline-block mr-1 text-[8px]">▶</span>
+                        Categorías
+                    </span>
+                    <span id="legend-count" class="text-[9px] font-mono text-slate-600"></span>
+                </div>
+                <div id="legend-body" class="grid grid-cols-2 gap-x-3 gap-y-1 text-[10px] font-mono pr-1">
+                    <!-- items populated by JS -->
+                </div>
+            </div>
+
+            <div class="text-[10px] font-mono text-slate-600 tracking-wider flex items-center gap-2" id="sinader-count">
+                <span class="w-1 h-1 rounded-full bg-slate-600 animate-pulse"></span>
+                <span>Cargando...</span>
+            </div>
+        </div>
+
+        <!-- TILE: Generar Buffer -->
+        <div class="rounded-2xl bg-slate-900/60 border border-slate-700/60 p-4 backdrop-blur-sm flex flex-col gap-3">
+            <div class="flex items-center gap-2">
+                <span class="w-1.5 h-1.5 rounded-full bg-violet-400"></span>
+                <h2 class="text-[11px] font-mono text-violet-400 tracking-widest uppercase">Generar Buffer</h2>
+            </div>
+
+            <div>
+                <label for="buffer-distance" class="block text-[11px] font-mono text-slate-400 mb-1.5 tracking-wider">
+                    Distancia (metros)
+                </label>
+                <input type="number" id="buffer-distance" value="1000" min="1" step="100"
+                    class="w-full bg-slate-800/80 border border-slate-600/60 text-slate-200 text-[11px] rounded-lg p-2 font-sans outline-none hover:border-violet-500/50 focus:border-violet-500 focus:ring-1 focus:ring-violet-500 transition-all">
+            </div>
+
+            <div class="flex flex-col gap-2.5">
+                <label class="flex items-center gap-2.5 cursor-pointer select-none" id="dissolve-label">
+                    <span class="toggle-track" id="dissolve-track">
+                        <span class="toggle-thumb"></span>
+                    </span>
+                    <span class="text-[11px] font-mono text-slate-400">Disolver (unir intersecciones)</span>
+                </label>
+                <label class="flex items-center gap-2.5 cursor-pointer select-none" id="use-filters-label">
+                    <span class="toggle-track" id="use-filters-track">
+                        <span class="toggle-thumb"></span>
+                    </span>
+                    <span class="text-[11px] font-mono text-slate-400">Considerar filtros activos</span>
+                </label>
+            </div>
+
+            <button id="generate-buffer-btn"
+                class="w-full py-2.5 border border-violet-500/40 bg-violet-500/5 text-violet-400 font-mono text-[11px] font-bold tracking-wider uppercase rounded-xl transition-all duration-200 hover:bg-violet-500/15 hover:border-violet-400 hover:shadow-[0_0_12px_rgba(139,92,246,0.2)] active:scale-95 disabled:opacity-40 disabled:cursor-wait disabled:active:scale-100">
+                Generar Buffer
+            </button>
+
+            <div id="buffer-downloads" class="hidden flex flex-col gap-2 pt-2 border-t border-slate-700/40">
+                <p class="text-[10px] font-mono text-slate-500 tracking-wider">Resultado en caché — descargar:</p>
+                <div class="flex gap-2">
+                    <button id="download-geojson-btn"
+                        class="flex-1 py-2 border border-slate-600/60 text-slate-300 hover:text-emerald-400 hover:border-emerald-500/50 font-mono text-[10px] tracking-wider rounded-lg transition-all active:scale-95">
+                        .geojson
+                    </button>
+                    <button id="download-shp-btn"
+                        class="flex-1 py-2 border border-slate-600/60 text-slate-300 hover:text-emerald-400 hover:border-emerald-500/50 font-mono text-[10px] tracking-wider rounded-lg transition-all active:scale-95">
+                        .shp.zip
+                    </button>
+                </div>
+                <button id="clear-buffer-btn"
+                    class="text-[10px] font-mono text-slate-500 hover:text-red-400 transition-colors py-1">
+                    ✕ Limpiar buffer del mapa
+                </button>
+            </div>
+        </div>
+
+        <!-- TILE: Reiniciar Zoom -->
+        <button id="reset-zoom-btn"
+            class="rounded-2xl w-full py-3.5 border border-cyan-500/40 bg-cyan-500/5 text-cyan-400 font-mono text-xs font-bold tracking-widest uppercase transition-all duration-300 hover:bg-cyan-500/15 hover:border-cyan-400 hover:shadow-[0_0_20px_rgba(6,182,212,0.25)] active:scale-95 shrink-0">
+            ↺ Reiniciar Zoom
+        </button>
+
+    </div>
+
+    <!-- Safelist -->
+    <div class="hidden border-fuchsia-500 text-fuchsia-400 opacity-50 cursor-not-allowed rounded-xl flex gap-2"></div>
+
+    <!-- Mapa -->
+    <div class="flex-1 h-full relative rounded-l-none" id="map-container">
+        <div id="map" class="h-full w-full"></div>
+        <div id="hover-tooltip" class="hover-tooltip"></div>
+
+        <!-- Charts toggle button -->
+        <button id="charts-toggle-btn" title="Mostrar gráficos">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/><line x1="2" y1="20" x2="22" y2="20"/></svg>
+        </button>
+
+        <!-- Charts drawer -->
+        <div id="charts-drawer">
+            <div id="charts-drawer-body" class="charts-drawer-body">
+                <div class="flex items-center justify-between shrink-0">
+                    <div class="flex items-center gap-2">
+                        <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]"></span>
+                        <h2 class="text-[11px] font-mono text-emerald-400 tracking-widest uppercase drop-shadow-[0_0_4px_rgba(52,211,153,0.3)]">Gráficos</h2>
+                    </div>
+                    <button id="charts-close-btn" class="text-slate-500 hover:text-slate-300 transition-colors text-sm font-mono">✕</button>
+                </div>
+
+                <div class="flex gap-1 border-b border-slate-700/40 pb-2" id="charts-tabs">
+                    <button class="tab-btn active" data-tab="hu">Humedales</button>
+                    <button class="tab-btn" data-tab="sinader">SINADER</button>
+                </div>
+
+                <div id="charts-scroll" class="charts-scroll">
+                    <div id="tab-hu" class="tab-content">
+                        <div class="chart-wrap flex-1" style="height:145px"><canvas id="chart-hu-region"></canvas></div>
+                        <div class="chart-wrap flex-1" style="height:145px"><canvas id="chart-hu-area"></canvas></div>
+                        <div class="chart-wrap flex-1" style="height:145px"><canvas id="chart-hu-proceso"></canvas></div>
+                    </div>
+                    <div id="tab-sinader" class="tab-content hidden">
+                        <div class="chart-wrap flex-1" style="height:145px"><canvas id="chart-sin-categoria"></canvas></div>
+                        <div class="chart-wrap flex-1" style="height:145px"><canvas id="chart-sin-toneladas"></canvas></div>
+                        <div class="chart-wrap flex-1" style="height:145px"><canvas id="chart-sin-region"></canvas></div>
+                        <div class="chart-wrap flex-1" style="height:145px"><canvas id="chart-sin-tratamiento"></canvas></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+    (function () {
+        'use strict';
+
+        /* ================================================
+           CONFIG
+           ================================================ */
+        const DEFAULT_CENTER = [-71.5, -35.5];
+        const DEFAULT_ZOOM   = 4;
+
+        const FILTERABLE_ATTRIBUTES = [
+            { value: 'region',                   label: 'Región',               type: 'categorical' },
+            { value: 'comuna',                   label: 'Comuna',               type: 'categorical' },
+            { value: 'proceso_humedal_urbano',    label: 'Proceso',              type: 'categorical' },
+            { value: 'ha',                        label: 'Área (ha)',            type: 'numeric' },
+            { value: 'nombre_humedal',            label: 'Nombre del Humedal',   type: 'categorical' },
+        ];
+
+        const NUMERIC_OPERATORS = [
+            { value: '>=', label: '≥ Mayor=' },
+            { value: '<=', label: '≤ Menor=' },
+            { value: '>',  label: '> Mayor'  },
+            { value: '<',  label: '< Menor'  },
+            { value: '=',  label: '= Igual'  },
+        ];
+
+        /* ================================================
+           STATE
+           ================================================ */
+        let geojsonData    = null;
+        let map            = null;
+        let filterIdSeq    = 0;
+        let cachedBuffer   = null;
+        let bufferDissolve = true;
+        let bufferUseFilt  = false;
+
+        /* ================================================
+           DOM REFS
+           ================================================ */
+        const filterRows        = document.getElementById('filter-rows');
+        const addFilterBtn      = document.getElementById('add-filter-btn');
+        const clearFiltersBtn   = document.getElementById('clear-filters-btn');
+        const filterCountEl     = document.getElementById('filter-count');
+        const resultInfoEl      = document.getElementById('result-info');
+        const resultCountEl     = document.getElementById('result-count');
+        const resetZoomBtn      = document.getElementById('reset-zoom-btn');
+
+        const bufferDistance    = document.getElementById('buffer-distance');
+        const generateBtn       = document.getElementById('generate-buffer-btn');
+        const bufferDownloads   = document.getElementById('buffer-downloads');
+        const dlGeoJSON         = document.getElementById('download-geojson-btn');
+        const dlShp             = document.getElementById('download-shp-btn');
+        const clearBufferBtn    = document.getElementById('clear-buffer-btn');
+
+        /* ================================================
+           TOGGLES
+           ================================================ */
+        function initToggle(labelId, trackId, stateSetter) {
+            const label = document.getElementById(labelId);
+            const track = document.getElementById(trackId);
+            label.addEventListener('click', () => {
+                stateSetter(!track.classList.contains('active'));
+                track.classList.toggle('active');
+            });
+        }
+        initToggle('dissolve-label',      'dissolve-track',     v => bufferDissolve = v);
+        initToggle('use-filters-label',   'use-filters-track',  v => bufferUseFilt  = v);
+
+        /* ================================================
+           MAP
+           ================================================ */
+        map = new maplibregl.Map({
+            container: 'map',
+            style: 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json',
+            center: DEFAULT_CENTER,
+            zoom: DEFAULT_ZOOM
+        });
+
+        map.on('load', async () => {
+            try {
+                const res  = await fetch('Humedales Urbanos.geojson');
+                geojsonData = await res.json();
+
+                geojsonData.features.forEach(f => {
+                    if (f.properties.ha !== undefined && typeof f.properties.ha === 'string')
+                        f.properties.ha = parseFloat(f.properties.ha.replace(',', '.'));
+                });
+
+                map.addSource('humedales', { type: 'geojson', data: geojsonData });
+
+                map.addLayer({
+                    id: 'humedales-fill',
+                    type: 'fill',
+                    source: 'humedales',
+                    paint: { 'fill-color': '#06b6d4', 'fill-opacity': 0.55 }
+                });
+                map.addLayer({
+                    id: 'humedales-highlight',
+                    type: 'fill',
+                    source: 'humedales',
+                    filter: ['==', ['get', 'objectid'], -1],
+                    paint: { 'fill-color': '#f59e0b', 'fill-opacity': 0.7 }
+                });
+                map.addLayer({
+                    id: 'humedales-highlight-outline',
+                    type: 'line',
+                    source: 'humedales',
+                    filter: ['==', ['get', 'objectid'], -1],
+                    paint: { 'line-color': '#fbbf24', 'line-width': 1.5, 'line-opacity': 0.9 }
+                });
+
+                // Fuente y capas para el buffer (vacíos inicialmente)
+                const empty = { type: 'FeatureCollection', features: [] };
+                map.addSource('buffer-source', { type: 'geojson', data: empty });
+                map.addLayer({
+                    id: 'buffer-fill',
+                    type: 'fill',
+                    source: 'buffer-source',
+                    paint: {
+                        'fill-color': '#8b5cf6',
+                        'fill-opacity': 0.3,
+                    }
+                });
+                map.addLayer({
+                    id: 'buffer-outline',
+                    type: 'line',
+                    source: 'buffer-source',
+                    paint: {
+                        'line-color': '#a78bfa',
+                        'line-width': 1.5,
+                        'line-opacity': 0.7,
+                    }
+                });
+
+                addFilterRow();
+
+                // ---- SINADER ----
+                const CATEGORY_COLORS = {
+                    'Agroindustria y Pesca': '#39ff14',
+                    'Automotriz': '#ff003c',
+                    'Comercio': '#ff2d95',
+                    'Construcción': '#ff6a00',
+                    'Educación': '#ff00ff',
+                    'Energía': '#ffe600',
+                    'Forestal y Madera': '#00ffc8',
+                    'Gestión de Residuos y Agua': '#00f0ff',
+                    'Gobierno y Municipal': '#a8b8c8',
+                    'Manufactura': '#bf5fff',
+                    'Metalurgia y Metal': '#ffb000',
+                    'Minería e Hidrocarburos': '#ff6b6b',
+                    'Otras Actividades': '#7890a0',
+                    'Química y Plásticos': '#c77dff',
+                    'Salud': '#00d4ff',
+                    'Textil y Calzado': '#ff007f',
+                    'Sin clasificar': '#4a5568',
+                };
+                const CATEGORY_ORDER = [
+                    'Agroindustria y Pesca', 'Automotriz', 'Comercio', 'Construcción',
+                    'Educación', 'Energía', 'Forestal y Madera', 'Gestión de Residuos y Agua',
+                    'Gobierno y Municipal', 'Manufactura', 'Metalurgia y Metal',
+                    'Minería e Hidrocarburos', 'Otras Actividades', 'Química y Plásticos',
+                    'Salud', 'Textil y Calzado', 'Sin clasificar',
+                ];
+
+                try {
+                    const sinRes = await fetch('sinader.geojson');
+                    const sinData = await sinRes.json();
+
+                    map.addSource('sinader', { type: 'geojson', data: sinData });
+
+                    map.addLayer({
+                        id: 'sinader-circles',
+                        type: 'circle',
+                        source: 'sinader',
+                        paint: {
+                            'circle-color': [
+                                'match', ['get', 'rubro_categoria'],
+                                ...CATEGORY_ORDER.flatMap(c => [c, CATEGORY_COLORS[c]]),
+                                '#475569'
+                            ],
+                            'circle-opacity': 0.8,
+                            'circle-stroke-color': 'rgba(255,255,255,0.2)',
+                            'circle-stroke-width': 0.5,
+                            'circle-radius': [
+                                'interpolate', ['linear'], ['sqrt', ['max', ['get', 'total_toneladas'], 0]],
+                                0, 2.5,
+                                10, 3.5,
+                                100, 5,
+                                1000, 7,
+                                10000, 10,
+                                100000, 14
+                            ],
+                        }
+                    });
+
+                    // Count per category
+                    const catCount = {};
+                    sinData.features.forEach(f => {
+                        const c = f.properties.rubro_categoria || 'Sin clasificar';
+                        catCount[c] = (catCount[c] || 0) + 1;
+                    });
+
+                    // Build legend
+                    const legendBody = document.getElementById('legend-body');
+                    legendBody.innerHTML = '';
+                    CATEGORY_ORDER.forEach(cat => {
+                        const color = CATEGORY_COLORS[cat];
+                        const cnt = catCount[cat] || 0;
+                        const div = document.createElement('div');
+                        div.className = 'flex items-center gap-2 py-0.5 group';
+                        div.innerHTML = `
+                            <span class="w-2 h-2 rounded-full shrink-0 shadow-[0_0_4px_${color}]" style="background:${color}"></span>
+                            <span class="text-slate-400 group-hover:text-white transition-colors truncate">${cat}</span>
+                            <span class="text-[8px] text-slate-600 ml-auto tabular-nums">${cnt}</span>
+                        `;
+                        legendBody.appendChild(div);
+                    });
+
+                    // Collapsible legend
+                    const legendHeader = document.getElementById('legend-header');
+                    const legendChevron = document.getElementById('legend-chevron');
+                    legendBody.classList.add('open');
+                    legendChevron.classList.add('open');
+                    legendHeader.addEventListener('click', () => {
+                        legendBody.classList.toggle('open');
+                        legendChevron.classList.toggle('open');
+                    });
+
+                    // Count and total
+                    document.getElementById('legend-count').textContent =
+                        `${sinData.features.length.toLocaleString()} pts`;
+                    document.getElementById('sinader-count').innerHTML =
+                        `<span class="w-1 h-1 rounded-full bg-[#ff2d95] shadow-[0_0_4px_#ff2d95]"></span>
+                         <span>${sinData.features.length.toLocaleString()} establecimientos — ${CATEGORY_ORDER.filter(c => catCount[c]).length} categorías</span>`;
+
+                    // Popup
+                    const popup = new maplibregl.Popup({ closeButton: false, maxWidth: '300px' });
+                    map.on('click', 'sinader-circles', (e) => {
+                        const p = e.features[0].properties;
+                        popup.setLngLat(e.lngLat).setHTML(`
+                            <div style="font-family:ui-monospace,monospace;font-size:11px;line-height:1.5;color:#cbd5e1;background:#0b1120;padding:12px;border-radius:10px;min-width:220px;border:1px solid rgba(255,45,149,0.2)">
+                                <div style="font-weight:bold;font-size:13px;color:#ff2d95;text-shadow:0 0 8px rgba(255,45,149,0.3);margin-bottom:2px">${p.nombre || '—'}</div>
+                                <div style="color:#7890a0;font-size:10px;margin-bottom:6px">${p.razon_social}</div>
+                                <hr style="border-color:#1e293b;margin:4px 0">
+                                <table style="width:100%;font-size:10px;border-collapse:collapse">
+                                    <tr><td style="color:#64748b;padding:1px 8px 1px 0;white-space:nowrap">Rubro</td><td style="color:#e2e8f0">${p.rubro}</td></tr>
+                                    <tr><td style="color:#64748b;padding:1px 8px 1px 0;white-space:nowrap">Categoría</td><td style="color:#e2e8f0"><span style="display:inline-block;width:6px;height:6px;border-radius:50%;box-shadow:0 0 4px ${CATEGORY_COLORS[p.rubro_categoria] || '#4a5568'};background:${CATEGORY_COLORS[p.rubro_categoria] || '#4a5568'};margin-right:4px;vertical-align:middle"></span>${p.rubro_categoria}</td></tr>
+                                    <tr><td style="color:#64748b;padding:1px 8px 1px 0;white-space:nowrap">Región</td><td style="color:#e2e8f0">${p.region}</td></tr>
+                                    <tr><td style="color:#64748b;padding:1px 8px 1px 0;white-space:nowrap">Comuna</td><td style="color:#e2e8f0">${p.comuna}</td></tr>
+                                    <tr><td style="color:#64748b;padding:1px 8px 1px 0;white-space:nowrap">Total ton.</td><td style="font-weight:bold;color:#00ffc8">${Number(p.total_toneladas).toLocaleString('es-CL')} t</td></tr>
+                                    <tr><td style="color:#64748b;padding:1px 8px 1px 0;white-space:nowrap">Declarac.</td><td style="color:#e2e8f0">${p.num_declaraciones}</td></tr>
+                                    <tr><td style="color:#64748b;padding:1px 8px 1px 0;white-space:nowrap">Tratamiento</td><td style="color:#e2e8f0">${p.tratamiento_principal || '—'}</td></tr>
+                                </table>
+                            </div>
+                        `).addTo(map);
+                    });
+                    map.on('mouseenter', 'sinader-circles', () => { map.getCanvas().style.cursor = 'pointer'; });
+                    map.on('mouseleave', 'sinader-circles', () => { map.getCanvas().style.cursor = ''; });
+
+                    // Glow on hover
+                    map.on('mouseenter', 'sinader-circles', () => {
+                        map.setPaintProperty('sinader-circles', 'circle-opacity', 1);
+                        map.setPaintProperty('sinader-circles', 'circle-stroke-width', 1.5);
+                        map.setPaintProperty('sinader-circles', 'circle-stroke-color', 'rgba(255,255,255,0.5)');
+                    });
+                    map.on('mouseleave', 'sinader-circles', () => {
+                        map.setPaintProperty('sinader-circles', 'circle-opacity', 0.8);
+                        map.setPaintProperty('sinader-circles', 'circle-stroke-width', 0.5);
+                        map.setPaintProperty('sinader-circles', 'circle-stroke-color', 'rgba(255,255,255,0.2)');
+                    });
+
+                // Hover tooltip glassmorphism
+                const tooltipEl = document.getElementById('hover-tooltip');
+
+                // Humedales hover
+                map.on('mouseenter', 'humedales-fill', () => { map.getCanvas().style.cursor = 'pointer'; });
+                map.on('mouseleave', 'humedales-fill', () => {
+                    map.getCanvas().style.cursor = '';
+                    tooltipEl.classList.remove('visible');
+                });
+                map.on('mousemove', 'humedales-fill', (e) => {
+                    const p = e.features[0].properties;
+                    tooltipEl.innerHTML = `
+                        <div class="tt-row">
+                            <span class="tt-label">Humedal</span>
+                            <span class="tt-value neon-cyan">${p.nombre_humedal || '—'}</span>
+                        </div>
+                        <hr class="tt-divider">
+                        <div class="tt-row">
+                            <span class="tt-label">Región</span>
+                            <span class="tt-value">${p.region || '—'}</span>
+                        </div>
+                        <div class="tt-row">
+                            <span class="tt-label">Comuna</span>
+                            <span class="tt-value">${p.comuna || '—'}</span>
+                        </div>
+                        <div class="tt-row">
+                            <span class="tt-label">Área</span>
+                            <span class="tt-value neon-amber">${p.ha ? Number(p.ha).toLocaleString() + ' ha' : '—'}</span>
+                        </div>
+                        <div class="tt-row">
+                            <span class="tt-label">Proceso</span>
+                            <span class="tt-value">${p.proceso_humedal_urbano || '—'}</span>
+                        </div>
+                    `;
+                    tooltipEl.style.left = (e.point.x + 14) + 'px';
+                    tooltipEl.style.top = (e.point.y - 10) + 'px';
+                    tooltipEl.classList.add('visible');
+                });
+
+                // Humedales click popup
+                const humPopup = new maplibregl.Popup({ closeButton: false, maxWidth: '300px' });
+                map.on('click', 'humedales-fill', (e) => {
+                    const p = e.features[0].properties;
+                    humPopup.setLngLat(e.lngLat).setHTML(`
+                        <div style="font-family:ui-monospace,monospace;font-size:11px;line-height:1.5;color:#cbd5e1;background:#0b1120;padding:12px;border-radius:10px;min-width:220px;border:1px solid rgba(6,182,212,0.2)">
+                            <div style="font-weight:bold;font-size:13px;color:#06b6d4;text-shadow:0 0 8px rgba(6,182,212,0.3);margin-bottom:2px">${p.nombre_humedal || '—'}</div>
+                            <hr style="border-color:#1e293b;margin:4px 0">
+                            <table style="width:100%;font-size:10px;border-collapse:collapse">
+                                <tr><td style="color:#64748b;padding:1px 8px 1px 0;white-space:nowrap">Región</td><td style="color:#e2e8f0">${p.region}</td></tr>
+                                <tr><td style="color:#64748b;padding:1px 8px 1px 0;white-space:nowrap">Comuna</td><td style="color:#e2e8f0">${p.comuna}</td></tr>
+                                <tr><td style="color:#64748b;padding:1px 8px 1px 0;white-space:nowrap">Área</td><td style="font-weight:bold;color:#f59e0b">${p.ha ? Number(p.ha).toLocaleString() + ' ha' : '—'}</td></tr>
+                                <tr><td style="color:#64748b;padding:1px 8px 1px 0;white-space:nowrap">Proceso</td><td style="color:#e2e8f0">${p.proceso_humedal_urbano || '—'}</td></tr>
+                            </table>
+                        </div>
+                    `).addTo(map);
+                });
+
+                // SINADER hover
+                map.on('mousemove', 'sinader-circles', (e) => {
+                    const p = e.features[0].properties;
+                    const catColor = CATEGORY_COLORS[p.rubro_categoria] || '#4a5568';
+                    tooltipEl.innerHTML = `
+                        <div class="tt-row">
+                            <span class="tt-label">Establecimiento</span>
+                            <span class="tt-value neon-pink">${p.nombre || '—'}</span>
+                        </div>
+                        <hr class="tt-divider">
+                        <div class="tt-row">
+                            <span class="tt-label">Categoría</span>
+                            <span class="tt-value"><span style="display:inline-block;width:6px;height:6px;border-radius:50%;background:${catColor};box-shadow:0 0 6px ${catColor};margin-right:4px;vertical-align:middle"></span>${p.rubro_categoria || '—'}</span>
+                        </div>
+                        <div class="tt-row">
+                            <span class="tt-label">Región</span>
+                            <span class="tt-value">${p.region || '—'}</span>
+                        </div>
+                        <div class="tt-row">
+                            <span class="tt-label">Comuna</span>
+                            <span class="tt-value">${p.comuna || '—'}</span>
+                        </div>
+                        <hr class="tt-divider">
+                        <div class="tt-row">
+                            <span class="tt-label">Total ton.</span>
+                            <span class="tt-value" style="color:#00ffc8;text-shadow:0 0 6px rgba(0,255,200,0.3)">${p.total_toneladas ? Number(p.total_toneladas).toLocaleString('es-CL') + ' t' : '—'}</span>
+                        </div>
+                    `;
+                    tooltipEl.style.left = (e.point.x + 14) + 'px';
+                    tooltipEl.style.top = (e.point.y - 10) + 'px';
+                    tooltipEl.classList.add('visible');
+                });
+                map.on('mouseleave', 'sinader-circles', () => {
+                    tooltipEl.classList.remove('visible');
+                });
+
+                // ================================================
+                // CHARTS
+                // ================================================
+                if (typeof Chart !== 'undefined') {
+                    Chart.defaults.color = '#94a3b8';
+                    Chart.defaults.borderColor = 'rgba(100,116,139,0.15)';
+                    Chart.defaults.font.family = 'ui-monospace, monospace';
+                    Chart.defaults.plugins.tooltip.backgroundColor = 'rgba(11,17,32,0.95)';
+                    Chart.defaults.plugins.tooltip.titleColor = '#e2e8f0';
+                    Chart.defaults.plugins.tooltip.bodyColor = '#cbd5e1';
+                    Chart.defaults.plugins.tooltip.borderColor = 'rgba(52,211,153,0.2)';
+                    Chart.defaults.plugins.tooltip.borderWidth = 1;
+                    Chart.defaults.plugins.tooltip.padding = 8;
+                    Chart.defaults.plugins.tooltip.cornerRadius = 6;
+
+                    const NEON = [
+                        '#06b6d4','#0ea5e9','#8b5cf6','#d946ef','#ff2d95',
+                        '#f59e0b','#39ff14','#00ffc8','#00f0ff','#ff6a00',
+                        '#bf5fff','#ffb000','#ff6b6b','#c77dff','#00d4ff',
+                        '#ff007f','#a8b8c8','#7890a0'
+                    ];
+
+                    // Compute aggregates
+                    function aggHU(feats) {
+                        const regCnt = {}, areas = [], procCnt = { Municipal:0, 'de Oficio':0 };
+                        feats.forEach(f => {
+                            const p = f.properties;
+                            regCnt[p.region] = (regCnt[p.region]||0)+1;
+                            if (p.ha != null) areas.push({ n: p.nombre_humedal||'—', v: +p.ha });
+                            const pr = p.proceso_humedal_urbano||'';
+                            if (pr.includes('Municipal')) procCnt.Municipal++; else procCnt['de Oficio']++;
+                        });
+                        return {
+                            reg: Object.entries(regCnt).sort((a,b)=>b[1]-a[1]),
+                            area: areas.sort((a,b)=>b.v-a.v).slice(0,5).reverse(),
+                            proc: procCnt
+                        };
+                    }
+                    function aggSIN(feats) {
+                        const catCnt={}, catTn={}, regCnt={}, tratCnt={};
+                        feats.forEach(f => {
+                            const p = f.properties, c = p.rubro_categoria||'Sin clasificar';
+                            catCnt[c] = (catCnt[c]||0)+1;
+                            catTn[c] = (catTn[c]||0)+(+p.total_toneladas||0);
+                            regCnt[p.region] = (regCnt[p.region]||0)+1;
+                            const t = p.tratamiento_principal||'Sin especificar';
+                            tratCnt[t] = (tratCnt[t]||0)+1;
+                        });
+                        return {
+                            cat: Object.entries(catCnt).sort((a,b)=>b[1]-a[1]),
+                            tons: Object.entries(catTn).sort((a,b)=>b[1]-a[1]),
+                            reg: Object.entries(regCnt).sort((a,b)=>b[1]-a[1]).slice(0,8),
+                            trat: Object.entries(tratCnt).sort((a,b)=>b[1]-a[1])
+                        };
+                    }
+
+                    const HU = aggHU(geojsonData.features);
+                    const SIN = aggSIN(sinData.features);
+                    const charts = {};
+
+                    function killCharts() {
+                        Object.values(charts).forEach(c => { try { c.destroy(); } catch(e) {} });
+                        Object.keys(charts).forEach(k => charts[k] = null);
+                    }
+
+                    function barChart(id, labels, values, colors, fmt) {
+                        const ctx = document.getElementById(id);
+                        if (!ctx) return null;
+                        return new Chart(ctx, {
+                            type: 'bar',
+                            data: { labels, datasets: [{ data: values, backgroundColor: colors, borderWidth: 0, borderRadius: 2, barPercentage: 0.65 }] },
+                            options: {
+                                indexAxis: 'y', responsive: true, maintainAspectRatio: false,
+                                animation: { duration: 350, easing: 'easeOutQuart' },
+                                plugins: {
+                                    legend: { display: false },
+                                    tooltip: { callbacks: { label: ctx => fmt ? fmt(ctx.parsed.x) : ctx.parsed.x.toLocaleString() } }
+                                },
+                                scales: {
+                                    x: { grid: { color: 'rgba(100,116,139,0.08)', drawBorder: false }, ticks: { color: '#64748b', font: { size: 8 } } },
+                                    y: { grid: { display: false }, ticks: { color: '#94a3b8', font: { size: 7.5 } } }
+                                }
+                            }
+                        });
+                    }
+
+                    function donutChart(id, labels, values, colors) {
+                        const ctx = document.getElementById(id);
+                        if (!ctx) return null;
+                        return new Chart(ctx, {
+                            type: 'doughnut',
+                            data: { labels, datasets: [{ data: values, backgroundColor: colors, borderColor: '#0b1120', borderWidth: 2, hoverOffset: 6 }] },
+                            options: {
+                                responsive: true, maintainAspectRatio: false, cutout: '58%',
+                                animation: { duration: 350, easing: 'easeOutQuart' },
+                                plugins: {
+                                    legend: { position: 'right', labels: { color: '#94a3b8', font: { size: 8 }, boxWidth: 7, padding: 5, usePointStyle: true } },
+                                    tooltip: {
+                                        callbacks: {
+                                            label: ctx => {
+                                                const t = ctx.dataset.data.reduce((a,b)=>a+b,0);
+                                                return `${ctx.label}: ${ctx.parsed.toLocaleString()} (${(ctx.parsed/t*100).toFixed(1)}%)`;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        });
+                    }
+
+                    function renderHU() {
+                        // Region top 10
+                        const r = HU.reg.slice(0,10).reverse();
+                        charts['hu-region'] = barChart('chart-hu-region', r.map(x=>x[0].replace(/^.*?-\s*/,'').slice(0,20)), r.map(x=>x[1]), r.map((_,i)=>NEON[i%NEON.length]));
+                        // Top 5 area
+                        const a = HU.area;
+                        charts['hu-area'] = barChart('chart-hu-area', a.map(x=>x.n.slice(0,18)), a.map(x=>Math.round(x.v*100)/100), a.map((_,i)=>`rgba(6,182,212,${0.35+i*0.16})`), v=>v.toLocaleString()+' ha');
+                        // Proceso
+                        const p = HU.proc;
+                        charts['hu-proceso'] = donutChart('chart-hu-proceso', ['Municipal','de Oficio'], [p.Municipal,p['de Oficio']], ['#06b6d4','#475569']);
+                    }
+
+                    function renderSIN() {
+                        // Cat count top 10
+                        const c = SIN.cat.slice(0,10).reverse();
+                        charts['sin-categoria'] = barChart('chart-sin-categoria', c.map(x=>x[0].slice(0,18)), c.map(x=>x[1]), c.map((_,i)=>NEON[i%NEON.length]));
+                        // Tons top 10
+                        const t = SIN.tons.slice(0,10).reverse();
+                        charts['sin-toneladas'] = barChart('chart-sin-toneladas', t.map(x=>x[0].slice(0,18)), t.map(x=>Math.round(x[1])), t.map((_,i)=>NEON[(i+3)%NEON.length]), v=>(v/1000).toFixed(1)+'k t');
+                        // Region top 8
+                        const r = SIN.reg.reverse();
+                        charts['sin-region'] = barChart('chart-sin-region', r.map(x=>x[0].replace(/^.*?-\s*/,'').slice(0,18)), r.map(x=>x[1]), r.map((_,i)=>`rgba(139,92,246,${0.25+i*0.1})`));
+                        // Treatment
+                        const tr = SIN.trat;
+                        charts['sin-tratamiento'] = donutChart('chart-sin-tratamiento', tr.map(x=>x[0]), tr.map(x=>x[1]), ['#39ff14','#00f0ff','#bf5fff']);
+                    }
+
+                    // Drawer toggle
+                    const drawer = document.getElementById('charts-drawer');
+                    const toggleBtn = document.getElementById('charts-toggle-btn');
+                    const closeBtn = document.getElementById('charts-close-btn');
+
+                    function openDrawer() {
+                        // Render charts first (while drawer is closed) to avoid empty boxes
+                        switchTab(currentTab);
+                        // Then open drawer with charts already rendered
+                        drawer.classList.add('open');
+                        toggleBtn.classList.add('active');
+                        toggleBtn.title = 'Ocultar gráficos';
+                    }
+                    function closeDrawer() {
+                        drawer.classList.remove('open');
+                        toggleBtn.classList.remove('active');
+                        toggleBtn.title = 'Mostrar gráficos';
+                        killCharts();
+                    }
+
+                    toggleBtn.addEventListener('click', () => {
+                        if (drawer.classList.contains('open')) closeDrawer();
+                        else openDrawer();
+                    });
+                    closeBtn.addEventListener('click', closeDrawer);
+
+                    // Tab click: re-render charts immediately
+                    document.querySelectorAll('.tab-btn').forEach(btn => {
+                        btn.addEventListener('click', () => {
+                            switchTab(btn.dataset.tab);
+                        });
+                    });
+
+                    let currentTab = 'hu';
+                    function switchTab(tab) {
+                        currentTab = tab;
+                        document.querySelectorAll('.tab-content').forEach(el => el.classList.add('hidden'));
+                        document.querySelectorAll('.tab-btn').forEach(el => el.classList.remove('active'));
+                        const btn = document.querySelector(`[data-tab="${tab}"]`);
+                        if (btn) btn.classList.add('active');
+                        const content = document.getElementById('tab-'+tab);
+                        if (content) content.classList.remove('hidden');
+                        killCharts();
+                        if (tab === 'hu') renderHU(); else renderSIN();
+                    }
+                }
+
+            } catch (err) {
+                console.error('Error cargando SINADER:', err);
+                document.getElementById('sinader-count').innerHTML = '<span class="text-red-400">Error al cargar datos</span>';
+            }
+        } catch (err) {
+            console.error('Error al cargar GeoJSON:', err);
+        }
+    });
+
+        /* ================================================
+           BBOX
+           ================================================ */
+        function getBbox(features) {
+            let mnLg = Infinity, mnLt = Infinity, mxLg = -Infinity, mxLt = -Infinity;
+            const walk = c => {
+                if (typeof c[0] === 'number') {
+                    if (c[0] < mnLg) mnLg = c[0];
+                    if (c[1] < mnLt) mnLt = c[1];
+                    if (c[0] > mxLg) mxLg = c[0];
+                    if (c[1] > mxLt) mxLt = c[1];
+                } else c.forEach(walk);
+            };
+            features.forEach(f => { if (f.geometry?.coordinates) walk(f.geometry.coordinates); });
+            return mnLg === Infinity ? null : [[mnLg, mnLt], [mxLg, mxLt]];
+        }
+
+        /* ================================================
+           READ FILTERS
+           ================================================ */
+        function readFilters() {
+            const rows = filterRows.querySelectorAll('.filter-row');
+            const out  = [];
+            rows.forEach(row => {
+                const attrSel = row.querySelector('.attr-select');
+                if (!attrSel || !attrSel.value) return;
+                const attr = attrSel.value;
+                const cfg  = FILTERABLE_ATTRIBUTES.find(a => a.value === attr);
+                if (!cfg) return;
+                if (cfg.type === 'categorical') {
+                    const valSel = row.querySelector('.val-select');
+                    if (valSel && valSel.value)
+                        out.push({ attribute: attr, type: 'categorical', value: valSel.value });
+                } else {
+                    const opSel  = row.querySelector('.op-select');
+                    const valInp = row.querySelector('.val-input');
+                    if (opSel && valInp && valInp.value !== '') {
+                        const num = parseFloat(valInp.value);
+                        if (!isNaN(num))
+                            out.push({ attribute: attr, type: 'numeric', operator: opSel.value, value: num });
+                    }
+                }
+            });
+            return out;
+        }
+
+        function buildMLFilter(filters) {
+            if (!filters.length) return null;
+            const exprs = filters.map(f => {
+                const get = ['get', f.attribute];
+                if (f.type === 'numeric') {
+                    switch (f.operator) {
+                        case '>':  return ['>',  get, f.value];
+                        case '<':  return ['<',  get, f.value];
+                        case '>=': return ['>=', get, f.value];
+                        case '<=': return ['<=', get, f.value];
+                        case '=':  return ['==', get, f.value];
+                    }
+                }
+                return ['==', get, f.value];
+            });
+            return exprs.length === 1 ? exprs[0] : ['all', ...exprs];
+        }
+
+        function getMatchingFeatures(filters) {
+            if (!geojsonData) return [];
+            if (!filters.length) return geojsonData.features;
+            return geojsonData.features.filter(f =>
+                filters.every(fl => {
+                    const v = f.properties[fl.attribute];
+                    if (fl.type === 'numeric') {
+                        switch (fl.operator) {
+                            case '>':  return v >  fl.value;
+                            case '<':  return v <  fl.value;
+                            case '>=': return v >= fl.value;
+                            case '<=': return v <= fl.value;
+                            case '=':  return v == fl.value;
+                        }
+                    }
+                    return String(v) === String(fl.value);
+                })
+            );
+        }
+
+        /* ================================================
+           APPLY FILTERS
+           ================================================ */
+        const EMPTY_F = ['==', ['get', 'objectid'], -1];
+
+        function applyFilters() {
+            if (!map || !map.getLayer('humedales-highlight')) return;
+            const filters    = readFilters();
+            const mlFilter   = buildMLFilter(filters);
+            const hasFilters = filters.length > 0;
+
+            map.setFilter('humedales-highlight', mlFilter || EMPTY_F);
+            map.setFilter('humedales-highlight-outline', mlFilter || EMPTY_F);
+            map.setPaintProperty('humedales-fill', 'fill-opacity', hasFilters ? 0.10 : 0.55);
+
+            if (hasFilters) {
+                filterCountEl.textContent = filters.length;
+                filterCountEl.classList.remove('hidden');
+                const matched = getMatchingFeatures(filters);
+                resultCountEl.textContent = matched.length;
+                resultInfoEl.classList.remove('hidden');
+                if (matched.length) {
+                    const bbox = getBbox(matched);
+                    if (bbox) map.fitBounds(bbox, { padding: 60, duration: 1000 });
+                }
+            } else {
+                filterCountEl.classList.add('hidden');
+                resultInfoEl.classList.add('hidden');
+            }
+            clearFiltersBtn.classList.toggle('hidden', !hasFilters);
+        }
+
+        /* ================================================
+           RENDER VALUE CONTROL
+           ================================================ */
+        function renderValueControl(container, attribute) {
+            container.innerHTML = '';
+            if (!attribute || !geojsonData) return;
+            const cfg = FILTERABLE_ATTRIBUTES.find(a => a.value === attribute);
+            if (!cfg) return;
+
+            if (cfg.type === 'categorical') {
+                const sel = document.createElement('select');
+                sel.className = 'val-select w-full bg-slate-800/80 border border-slate-600/60 text-slate-200 text-[11px] rounded-lg p-2 font-sans outline-none cursor-pointer hover:border-cyan-500/50 focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500 transition-all';
+                const def     = document.createElement('option');
+                def.value     = '';
+                def.textContent = '— Todos —';
+                sel.appendChild(def);
+                [...new Set(geojsonData.features.map(f => f.properties[attribute]))]
+                    .filter(v => v != null).sort()
+                    .forEach(val => {
+                        const o     = document.createElement('option');
+                        o.value     = val;
+                        o.textContent = val;
+                        sel.appendChild(o);
+                    });
+                sel.addEventListener('change', applyFilters);
+                container.appendChild(sel);
+            } else {
+                const wrap = document.createElement('div');
+                wrap.className = 'flex gap-1.5';
+                const opSel = document.createElement('select');
+                opSel.className = 'op-select w-20 bg-slate-800/80 border border-slate-600/60 text-slate-200 text-[11px] rounded-lg p-2 font-sans outline-none cursor-pointer hover:border-cyan-500/50 focus:border-cyan-500 transition-all';
+                NUMERIC_OPERATORS.forEach(op => {
+                    const o     = document.createElement('option');
+                    o.value     = op.value;
+                    o.textContent = op.label;
+                    opSel.appendChild(o);
+                });
+                const inp = document.createElement('input');
+                inp.type        = 'number';
+                inp.className   = 'val-input flex-1 min-w-0 bg-slate-800/80 border border-slate-600/60 text-slate-200 text-[11px] rounded-lg p-2 font-sans outline-none hover:border-cyan-500/50 focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500 transition-all';
+                inp.placeholder = 'Valor';
+                inp.min         = '0';
+                inp.step        = '0.1';
+                opSel.addEventListener('change', applyFilters);
+                inp.addEventListener('input',    applyFilters);
+                wrap.appendChild(opSel);
+                wrap.appendChild(inp);
+                container.appendChild(wrap);
+            }
+        }
+
+        /* ================================================
+           ADD / REMOVE FILTER ROW
+           ================================================ */
+        function addFilterRow() {
+            const id  = ++filterIdSeq;
+            const row = document.createElement('div');
+            row.className   = 'filter-row flex gap-1.5 items-start bg-slate-800/30 rounded-xl p-2 border border-transparent hover:border-slate-700/40 transition-all';
+            row.dataset.id  = id;
+
+            const attrSel = document.createElement('select');
+            attrSel.className = 'attr-select w-[38%] bg-slate-800/80 border border-slate-600/60 text-slate-200 text-[11px] rounded-lg p-2 font-sans outline-none cursor-pointer hover:border-fuchsia-500/50 focus:border-fuchsia-500 focus:ring-1 focus:ring-fuchsia-500 transition-all';
+            const defAttr     = document.createElement('option');
+            defAttr.value     = '';
+            defAttr.textContent = 'Atributo';
+            defAttr.disabled  = true;
+            defAttr.selected  = true;
+            attrSel.appendChild(defAttr);
+            FILTERABLE_ATTRIBUTES.forEach(a => {
+                const o     = document.createElement('option');
+                o.value     = a.value;
+                o.textContent = a.label;
+                attrSel.appendChild(o);
+            });
+
+            const valBox = document.createElement('div');
+            valBox.className = 'value-box flex-1 min-w-0';
+
+            const rmBtn = document.createElement('button');
+            rmBtn.className   = 'shrink-0 w-7 h-7 flex items-center justify-center text-slate-500 hover:text-red-400 hover:bg-red-400/10 rounded-lg transition-all text-xs font-mono';
+            rmBtn.textContent = '✕';
+            rmBtn.title       = 'Eliminar filtro';
+            rmBtn.addEventListener('click', () => { row.remove(); applyFilters(); });
+
+            attrSel.addEventListener('change', () => {
+                renderValueControl(valBox, attrSel.value);
+                applyFilters();
+            });
+
+            row.appendChild(attrSel);
+            row.appendChild(valBox);
+            row.appendChild(rmBtn);
+            filterRows.appendChild(row);
+        }
+
+        function clearAllFilters() {
+            filterRows.innerHTML = '';
+            addFilterRow();
+            applyFilters();
+        }
+
+        addFilterBtn.addEventListener('click', addFilterRow);
+        clearFiltersBtn.addEventListener('click', clearAllFilters);
+
+        resetZoomBtn.addEventListener('click', () => {
+            map.flyTo({ center: DEFAULT_CENTER, zoom: DEFAULT_ZOOM, duration: 1200 });
+        });
+
+        /* ================================================
+           DISSOLVE (solo superpuestos, entidades separadas)
+           ================================================ */
+        function dissolveOverlapping(fc) {
+            if (!fc || fc.features.length <= 1) return fc;
+            let polys = [...fc.features];
+            let changed = true;
+            while (changed) {
+                changed = false;
+                const next = [];
+                for (let i = 0; i < polys.length; i++) {
+                    let a = polys[i];
+                    let merged = false;
+                    for (let j = 0; j < next.length; j++) {
+                        try {
+                            if (turf.intersect(a, next[j])) {
+                                const u = turf.union(a, next[j]);
+                                if (u) { next[j] = u; merged = true; changed = true; break; }
+                            }
+                        } catch {}
+                    }
+                    if (!merged) next.push(a);
+                }
+                polys = next;
+            }
+            return { type: 'FeatureCollection', features: polys };
+        }
+
+        /* ================================================
+           BUFFER
+           ================================================ */
+        async function generateBuffer() {
+            if (!geojsonData || !map.getSource('buffer-source')) return;
+
+            const dist = parseFloat(bufferDistance.value);
+            if (isNaN(dist) || dist <= 0) {
+                bufferDistance.focus();
+                return;
+            }
+
+            let sourceFeatures;
+            if (bufferUseFilt) {
+                const filters = readFilters();
+                sourceFeatures = getMatchingFeatures(filters);
+            } else {
+                sourceFeatures = geojsonData.features;
+            }
+
+            if (!sourceFeatures.length) {
+                console.warn('No hay features para generar buffer');
+                return;
+            }
+
+            generateBtn.textContent = 'Procesando...';
+            generateBtn.disabled = true;
+
+            // Dar tiempo al navegador para pintar el cambio de texto
+            await new Promise(r => setTimeout(r, 50));
+
+            try {
+                const fcInput = {
+                    type: 'FeatureCollection',
+                    features: sourceFeatures.map(f => ({
+                        type: 'Feature',
+                        properties: { ...f.properties },
+                        geometry: JSON.parse(JSON.stringify(f.geometry))
+                    }))
+                };
+
+                // Buffer con Turf
+                const buffered = turf.buffer(fcInput, dist, { units: 'meters', steps: 16 });
+
+                if (!buffered || !buffered.features || !buffered.features.length) {
+                    throw new Error('turf.buffer devolvió un resultado vacío');
+                }
+
+                // Disolver solo superpuestos (no todos en uno)
+                let result;
+                if (bufferDissolve && buffered.features.length > 1) {
+                    result = dissolveOverlapping(buffered);
+                } else {
+                    result = buffered;
+                }
+
+                cachedBuffer = result;
+
+                // Mostrar en el mapa
+                map.getSource('buffer-source').setData(result);
+
+                // Ajustar vista
+                const bbox = getBbox(result.features);
+                if (bbox) map.fitBounds(bbox, { padding: 60, duration: 1000 });
+
+                // Mostrar descargas
+                bufferDownloads.classList.remove('hidden');
+                generateBtn.textContent = 'Regenerar Buffer';
+
+            } catch (err) {
+                console.error('Error generando buffer:', err);
+                generateBtn.textContent = 'Error — reintentar';
+            }
+
+            generateBtn.disabled = false;
+        }
+
+        generateBtn.addEventListener('click', generateBuffer);
+
+        /* ----- Descarga GeoJSON ----- */
+        function downloadGeoJSON() {
+            if (!cachedBuffer) return;
+            const blob = new Blob([JSON.stringify(cachedBuffer, null, 2)], { type: 'application/geo+json' });
+            const url  = URL.createObjectURL(blob);
+            const a    = document.createElement('a');
+            a.href     = url;
+            a.download = 'buffer.geojson';
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        }
+        dlGeoJSON.addEventListener('click', downloadGeoJSON);
+
+        /* ----- Descarga Shapefile ----- */
+        async function downloadShapefile() {
+            if (!cachedBuffer) return;
+            if (typeof shpwrite === 'undefined') {
+                fallbackGeoJSON();
+                return;
+            }
+
+            const originalText = dlShp.textContent;
+            dlShp.textContent = 'Generando...';
+            dlShp.disabled    = true;
+
+            try {
+                shpwrite.download(cachedBuffer, {
+                    folder: 'buffer',
+                    types: { polygon: 'buffer' }
+                });
+            } catch (err) {
+                console.error('shpwrite.download falló, intentando vía JSZip:', err);
+                try {
+                    const zip = shpwrite.zip(cachedBuffer);
+                    if (zip && typeof zip.generateAsync === 'function') {
+                        const blob = await zip.generateAsync({ type: 'blob' });
+                        const url  = URL.createObjectURL(blob);
+                        const a    = document.createElement('a');
+                        a.href     = url;
+                        a.download = 'buffer-shapefile.zip';
+                        document.body.appendChild(a);
+                        a.click();
+                        document.body.removeChild(a);
+                        URL.revokeObjectURL(url);
+                    } else {
+                        fallbackGeoJSON();
+                    }
+                } catch (err2) {
+                    console.error('Error generando Shapefile:', err2);
+                    fallbackGeoJSON();
+                }
+            }
+
+            dlShp.textContent = originalText;
+            dlShp.disabled    = false;
+        }
+
+        function fallbackGeoJSON() {
+            dlShp.textContent = 'Usar .geojson';
+            setTimeout(() => { dlShp.textContent = '.shp.zip'; }, 3000);
+        }
+        dlShp.addEventListener('click', downloadShapefile);
+
+        /* ----- Limpiar buffer ----- */
+        function clearBuffer() {
+            cachedBuffer = null;
+            if (map.getSource('buffer-source')) {
+                map.getSource('buffer-source').setData({ type: 'FeatureCollection', features: [] });
+            }
+            bufferDownloads.classList.add('hidden');
+        }
+        clearBufferBtn.addEventListener('click', clearBuffer);
+
+        /* ----- SINADER toggle ----- */
+        const sinaderToggle = document.getElementById('sinader-toggle');
+        sinaderToggle.addEventListener('change', () => {
+            const vis = sinaderToggle.checked ? 'visible' : 'none';
+            if (map.getLayer('sinader-circles')) {
+                map.setLayoutProperty('sinader-circles', 'visibility', vis);
+            }
+        });
+
+    })();
+    </script>
+
+</body>
+</html>

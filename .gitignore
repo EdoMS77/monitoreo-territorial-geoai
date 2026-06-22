@@ -1,0 +1,13 @@
+# Source data
+gi-sinader-2024-ckan.xlsx
+
+# Local dev
+serve.ps1
+.vscode/
+*.log
+contrato.md
+plan_implementacion_mapa.md
+
+# OS
+Thumbs.db
+.DS_Store
