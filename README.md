@@ -3,7 +3,7 @@
 **Visualizador interactivo de Humedales Urbanos y Generadores de Residuos (SINADER) de Chile**
 
 [![GitHub Pages](https://img.shields.io/badge/demo-online-34d399?style=flat-square&logo=githubpages&logoColor=white)](https://EdoMS77.github.io/monitoreo-territorial-geoai/)
-[![Licencia](https://img.shields.io/badge/license-MIT-64748b?style=flat-square)](LICENSE)
+[![Licencia](https://img.shields.io/badge/license-MIT-64748b?style=flat-square)](https://opensource.org/licenses/MIT)
 [![MapLibre](https://img.shields.io/badge/map-MapLibre%20GL-06b6d4?style=flat-square)](https://maplibre.org/)
 [![Chart.js](https://img.shields.io/badge/charts-Chart.js-ff2d95?style=flat-square)](https://www.chartjs.org/)
 
